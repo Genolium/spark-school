@@ -133,7 +133,7 @@ func (h *YooKassaHandler) CreateCheckout(c *gin.Context) {
 	}
 	basePrice := checkoutBasePrice(tier, pricing)
 
-	finalPrice := basePrice
+	netPrice := basePrice
 	discountPct := 0
 
 	// Check promo code if supplied (not applicable to standalone basic_feedback offer)
@@ -144,14 +144,16 @@ func (h *YooKassaHandler) CreateCheckout(c *gin.Context) {
 			if discountPct <= 0 {
 				discountPct = 5
 			}
-			discountAmount := (basePrice * float64(discountPct)) / 100.0
-			finalPrice = basePrice - discountAmount
+			netPrice = money.DiscountedRubles(basePrice, discountPct)
 		} else {
 			cleanPromo = "" // Reset invalid or inapplicable promo
 		}
 	} else {
 		cleanPromo = ""
 	}
+
+	// Cover 4% self-employed (НПД) tax so after FNS tax netPrice remains intact.
+	finalPrice := money.GrossUpNPDTaxRubles(netPrice)
 
 	tierNameRU := "Акселератор"
 	switch tier {

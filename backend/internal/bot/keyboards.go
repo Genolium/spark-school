@@ -8,6 +8,7 @@ import (
 	"github.com/mymmrac/telego"
 	tu "github.com/mymmrac/telego/telegoutil"
 	"github.com/spark-school/backend/internal/models"
+	"github.com/spark-school/backend/internal/money"
 )
 
 func formatPriceRub(amount int) string {
@@ -46,7 +47,7 @@ func MainMenuKeyboard(frontendURL string, options ...any) *telego.InlineKeyboard
 	if minPrice <= 0 {
 		minPrice = p.AcceleratorPrice
 	}
-	buyText := fmt.Sprintf("💳 Купить курс (от %s ₽)", formatPriceRub(int(minPrice)))
+	buyText := fmt.Sprintf("💳 Купить курс (от %s ₽)", formatPriceRub(money.GrossUpNPDTaxInt(int(minPrice))))
 
 	rows := [][]telego.InlineKeyboardButton{
 		{
@@ -113,10 +114,10 @@ func PaymentKeyboard(pricing ...models.CoursePricing) *telego.InlineKeyboardMark
 			vipPrice = int(pricing[0].VIPPrice)
 		}
 	}
-	basicText := fmt.Sprintf("1️⃣ Базовый (%s ₽) — без куратора", formatPriceRub(basicPrice))
-	basicFeedbackText := fmt.Sprintf("✨ Базовый + 1 раунд ОС (%s ₽) — СБП", formatPriceRub(basicFeedbackPrice))
-	accText := fmt.Sprintf("2️⃣ Акселератор (%s ₽) — СБП", formatPriceRub(accPrice))
-	vipText := fmt.Sprintf("3️⃣ VIP (%s ₽) — СБП", formatPriceRub(vipPrice))
+	basicText := fmt.Sprintf("1️⃣ Базовый (%s ₽) — без куратора", formatPriceRub(money.GrossUpNPDTaxInt(basicPrice)))
+	basicFeedbackText := fmt.Sprintf("✨ Базовый + 1 раунд ОС (%s ₽) — СБП", formatPriceRub(money.GrossUpNPDTaxInt(basicFeedbackPrice)))
+	accText := fmt.Sprintf("2️⃣ Акселератор (%s ₽) — СБП", formatPriceRub(money.GrossUpNPDTaxInt(accPrice)))
+	vipText := fmt.Sprintf("3️⃣ VIP (%s ₽) — СБП", formatPriceRub(money.GrossUpNPDTaxInt(vipPrice)))
 
 	rows := make([][]telego.InlineKeyboardButton, 0, 7)
 	if tierEnabledForKeyboard(pricing, "basic") {
@@ -224,13 +225,13 @@ func YooKassaSelectTierKeyboard(hasPromo bool, pricing ...models.CoursePricing) 
 		}
 	}
 	if hasPromo {
-		basicPrice = basicPrice - (basicPrice*5)/100
-		accPrice = accPrice - (accPrice*5)/100
-		vipPrice = vipPrice - (vipPrice*5)/100
+		basicPrice = int(money.DiscountedRubles(float64(basicPrice), 5))
+		accPrice = int(money.DiscountedRubles(float64(accPrice), 5))
+		vipPrice = int(money.DiscountedRubles(float64(vipPrice), 5))
 	}
-	basicText := fmt.Sprintf("1️⃣ Оплатить Базовый (%s ₽) — СБП", formatPriceRub(basicPrice))
-	accText := fmt.Sprintf("2️⃣ Оплатить Акселератор (%s ₽) — СБП", formatPriceRub(accPrice))
-	vipText := fmt.Sprintf("3️⃣ Оплатить VIP (%s ₽) — СБП", formatPriceRub(vipPrice))
+	basicText := fmt.Sprintf("1️⃣ Оплатить Базовый (%s ₽) — СБП", formatPriceRub(money.GrossUpNPDTaxInt(basicPrice)))
+	accText := fmt.Sprintf("2️⃣ Оплатить Акселератор (%s ₽) — СБП", formatPriceRub(money.GrossUpNPDTaxInt(accPrice)))
+	vipText := fmt.Sprintf("3️⃣ Оплатить VIP (%s ₽) — СБП", formatPriceRub(money.GrossUpNPDTaxInt(vipPrice)))
 	return tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(basicText).WithCallbackData("pay_sbp_basic"),

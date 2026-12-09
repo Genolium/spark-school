@@ -9,6 +9,7 @@ import (
 	"github.com/mymmrac/telego"
 	tu "github.com/mymmrac/telego/telegoutil"
 	"github.com/spark-school/backend/internal/models"
+	"github.com/spark-school/backend/internal/money"
 )
 
 // discountedPrice rounds the discount the same way the backend does, so the
@@ -231,45 +232,54 @@ func (s *BotService) paymentDetailsContent(session *UserSession, pricing models.
 		return fmt.Sprintf(" (скидка %s ₽)", formatPriceRub(base-price))
 	}
 
-	basicPrice, basicPct := priceFor("basic", basicBase)
-	accPrice, accPct := priceFor("accelerator", accBase)
-	vipPrice, vipPct := priceFor("vip", vipBase)
+	basicBasePayable := money.GrossUpNPDTaxInt(basicBase)
+	basicFeedbackPayable := money.GrossUpNPDTaxInt(basicFeedbackBase)
+	accBasePayable := money.GrossUpNPDTaxInt(accBase)
+	vipBasePayable := money.GrossUpNPDTaxInt(vipBase)
+
+	basicNet, basicPct := priceFor("basic", basicBase)
+	accNet, accPct := priceFor("accelerator", accBase)
+	vipNet, vipPct := priceFor("vip", vipBase)
+
+	basicPrice := money.GrossUpNPDTaxInt(basicNet)
+	accPrice := money.GrossUpNPDTaxInt(accNet)
+	vipPrice := money.GrossUpNPDTaxInt(vipNet)
 
 	tariffLines := func(discounted bool) []string {
 		lines := make([]string, 0, 4)
 		if pricing.TierEnabled("basic") {
 			if discounted {
 				lines = append(lines, fmt.Sprintf("%s <b>Базовый:</b> <b>%s ₽</b>%s <i>[без обратной связи]</i>",
-					num1, formatPriceRub(basicPrice), discountNote(basicPct, basicBase, basicPrice)))
+					num1, formatPriceRub(basicPrice), discountNote(basicPct, basicBasePayable, basicPrice)))
 			} else {
-				basicPromoPrice := basicBase - (basicBase*5)/100
+				basicPromoPrice := money.GrossUpNPDTaxInt(discountedPrice(basicBase, 5))
 				lines = append(lines, fmt.Sprintf("%s <b>Базовый:</b> %s ₽ (по промокоду: <b>%s ₽</b>) <i>[без обратной связи]</i>",
-					num1, formatPriceRub(basicBase), formatPriceRub(basicPromoPrice)))
+					num1, formatPriceRub(basicBasePayable), formatPriceRub(basicPromoPrice)))
 			}
 		}
 		if pricing.TierEnabled("accelerator") {
 			if discounted {
 				lines = append(lines, fmt.Sprintf("%s <b>Акселератор [Хит]:</b> <b>%s ₽</b>%s",
-					num2, formatPriceRub(accPrice), discountNote(accPct, accBase, accPrice)))
+					num2, formatPriceRub(accPrice), discountNote(accPct, accBasePayable, accPrice)))
 			} else {
-				accPromoPrice := accBase - (accBase*5)/100
+				accPromoPrice := money.GrossUpNPDTaxInt(discountedPrice(accBase, 5))
 				lines = append(lines, fmt.Sprintf("%s <b>Акселератор [Хит]:</b> %s ₽ (по промокоду: <b>%s ₽</b>)",
-					num2, formatPriceRub(accBase), formatPriceRub(accPromoPrice)))
+					num2, formatPriceRub(accBasePayable), formatPriceRub(accPromoPrice)))
 			}
 		}
 		if pricing.TierEnabled("vip") {
 			if discounted {
 				lines = append(lines, fmt.Sprintf("%s <b>VIP:</b> <b>%s ₽</b>%s",
-					num3, formatPriceRub(vipPrice), discountNote(vipPct, vipBase, vipPrice)))
+					num3, formatPriceRub(vipPrice), discountNote(vipPct, vipBasePayable, vipPrice)))
 			} else {
-				vipPromoPrice := vipBase - (vipBase*5)/100
+				vipPromoPrice := money.GrossUpNPDTaxInt(discountedPrice(vipBase, 5))
 				lines = append(lines, fmt.Sprintf("%s <b>VIP:</b> %s ₽ (по промокоду: <b>%s ₽</b>) <i>[Строго ограниченное количество мест]</i>",
-					num3, formatPriceRub(vipBase), formatPriceRub(vipPromoPrice)))
+					num3, formatPriceRub(vipBasePayable), formatPriceRub(vipPromoPrice)))
 			}
 		}
 		if pricing.TierEnabled("basic_feedback") {
 			lines = append(lines, fmt.Sprintf("✨ <b>Базовый + 1 раунд ОС:</b> <b>%s ₽</b> <i>[отдельная услуга, фиксированная цена]</i>",
-				formatPriceRub(basicFeedbackBase)))
+				formatPriceRub(basicFeedbackPayable)))
 		}
 		return lines
 	}
@@ -280,7 +290,7 @@ func (s *BotService) paymentDetailsContent(session *UserSession, pricing models.
 <b>Стоимость со скидкой %d%%:</b>
 %s
 
-<i>Промокод действует на: %s.</i>
+<i>Промокод действует на: %s. Цены указаны с учётом налога НПД 4%% (официальный чек ФНС).</i>
 
 🏛 <b>Прямой перевод по СБП (0%% без комиссии):</b>
 • Банк: <b>%s</b>
@@ -295,7 +305,7 @@ func (s *BotService) paymentDetailsContent(session *UserSession, pricing models.
 			sparkle, basePct, basePct, strings.Join(tariffLines(true), "\n"),
 			promoAllowedTiersLabel(promo, pricing), bankName, clipGreen)
 		keyboard = PromoAppliedKeyboard(
-			map[string]int{"basic": basicPrice, "basic_feedback": basicFeedbackBase, "accelerator": accPrice, "vip": vipPrice},
+			map[string]int{"basic": basicPrice, "basic_feedback": basicFeedbackPayable, "accelerator": accPrice, "vip": vipPrice},
 			map[string]bool{"basic": basicPct > 0, "basic_feedback": false, "accelerator": accPct > 0, "vip": vipPct > 0},
 			pricing,
 		)
@@ -304,6 +314,8 @@ func (s *BotService) paymentDetailsContent(session *UserSession, pricing models.
 
 <b>Тарифы участия:</b>
 %s
+
+<i>Все цены указаны с учётом налога НПД 4%% — после оплаты бот автоматически пришлёт официальный чек ФНС.</i>
 
 🏛 <b>Оплата через СБП (0%% без комиссии):</b>
 • Банк: <b>%s</b>
@@ -354,7 +366,7 @@ func (s *BotService) handleSbpPayment(chatID telego.ChatID, from *telego.User, t
 		basePrice = int(pricing.VIPPrice)
 	}
 
-	price := basePrice
+	netPrice := basePrice
 	discountText := ""
 	pct := s.sessionDiscountForTier(session, tier)
 	if tier != "basic_feedback" && pct == 0 && session.PromoCode == "" && session.DiscountPct > 0 {
@@ -362,7 +374,7 @@ func (s *BotService) handleSbpPayment(chatID telego.ChatID, from *telego.User, t
 		pct = session.DiscountPct
 	}
 	if pct > 0 {
-		price = discountedPrice(basePrice, pct)
+		netPrice = discountedPrice(basePrice, pct)
 		discountText = fmt.Sprintf(" (скидка %d%% по промокоду <code>%s</code>)", pct, session.PromoCode)
 	} else if hasPromo {
 		if tier == "basic_feedback" {
@@ -371,6 +383,8 @@ func (s *BotService) handleSbpPayment(chatID telego.ChatID, from *telego.User, t
 			discountText = " <i>(промокод на этот тариф не действует)</i>"
 		}
 	}
+	price := money.GrossUpNPDTaxInt(netPrice)
+	taxPart := price - netPrice
 
 	bankName := pricing.BankName
 	if strings.TrimSpace(bankName) == "" {
@@ -385,6 +399,7 @@ func (s *BotService) handleSbpPayment(chatID telego.ChatID, from *telego.User, t
 	sbpText := fmt.Sprintf(`🏛 <b>Оплата тарифа «%s» через СБП (0%% без комиссии)</b>
 
 💰 <b>Сумма к переводу: %s ₽</b>%s
+<i>Включая налог НПД 4%% (%s ₽ + %s ₽) — официальный чек ФНС придёт в этот чат автоматически.</i>
 
 <b>Реквизиты для перевода:</b>
 • Банк: <b>%s</b>
@@ -399,7 +414,7 @@ func (s *BotService) handleSbpPayment(chatID telego.ChatID, from *telego.User, t
 
 ℹ️ <i>Оплачивая участие, вы соглашаетесь с условиями <a href="https://so-called-spark.ru/offer">Публичной оферты</a> (%s) и <a href="https://so-called-spark.ru/privacy">Политики конфиденциальности</a>.</i>
 
-<i>При любых вопросах вы всегда можете написать так называемому Илю (@ilyan_vas).</i>`, tierTitle, formatPriceRub(price), discountText, bankName, strings.ToUpper(tier), offerCondition)
+<i>При любых вопросах вы всегда можете написать так называемому Илю (@ilyan_vas).</i>`, tierTitle, formatPriceRub(price), discountText, formatPriceRub(netPrice), formatPriceRub(taxPart), bankName, strings.ToUpper(tier), offerCondition)
 
 	kb := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
@@ -429,11 +444,15 @@ func (s *BotService) handleAuditUpsellPayment(chatID telego.ChatID, from *telego
 		s.sendFeaturePaused(chatID, "Аудит эссе")
 		return
 	}
+	auditNet := 1900
+	auditPayable := money.GrossUpNPDTaxInt(auditNet)
+	auditTax := auditPayable - auditNet
+
 	session := s.getSession(chatID.ID)
 	session.State = StateWaitingReceipt
 	session.SelectedTier = "audit_essay"
 	session.IsUpgrade = true
-	session.UpgradeAmount = 1900.0
+	session.UpgradeAmount = float64(auditPayable)
 	session.UpgradeToTier = "audit_essay"
 
 	if s.bot == nil {
@@ -446,13 +465,14 @@ func (s *BotService) handleAuditUpsellPayment(chatID telego.ChatID, from *telego
 		bankName = "БСПБ (Банк «Санкт-Петербург»)"
 	}
 
-	s.recordOrderIntent(from, "audit_essay", 1900, session.PromoCode, "telegram_sbp")
+	s.recordOrderIntent(from, "audit_essay", float64(auditPayable), session.PromoCode, "telegram_sbp")
 
-	text := fmt.Sprintf(`✍️ <b>Оплата текстового аудита эссе — 1 900 ₽</b>
+	text := fmt.Sprintf(`✍️ <b>Оплата текстового аудита эссе — %s ₽</b>
 
 Вы получите подробный построчный аудит черновика вашего эссе на 500 слов с комментариями, правками структуры и формулировок от финалиста SPARK 2026.
 
-💰 <b>Сумма к переводу: 1 900 ₽</b>
+💰 <b>Сумма к переводу: %s ₽</b>
+<i>Включая налог НПД 4%% (%s ₽ + %s ₽) — официальный чек ФНС придёт в этот чат автоматически.</i>
 
 <b>Реквизиты для перевода через СБП:</b>
 • Банк: <b>%s</b>
@@ -461,11 +481,18 @@ func (s *BotService) handleAuditUpsellPayment(chatID telego.ChatID, from *telego
 • Назначение платежа: <code>АУДИТ ЭССЕ</code>
 
 📎 <b>Как получить аудит:</b>
-1. Совершите перевод <b>1 900 ₽</b> через СБП в вашем банке.
+1. Совершите перевод <b>%s ₽</b> через СБП в вашем банке.
 2. <b>Отправьте скриншот или PDF чека прямо в этот чат!</b>
 3. Куратор проверит платёж и сразу подтвердит доступ к проверке черновика в Google Docs.
 
-<i>Разбор с правками готовится в течение 24–48 часов после получения текста. По всем вопросам: @spark_prep_bot</i>`, bankName)
+<i>Разбор с правками готовится в течение 24–48 часов после получения текста. По всем вопросам: @spark_prep_bot</i>`,
+		formatPriceRub(auditPayable),
+		formatPriceRub(auditPayable),
+		formatPriceRub(auditNet),
+		formatPriceRub(auditTax),
+		bankName,
+		formatPriceRub(auditPayable),
+	)
 
 	kb := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
@@ -699,10 +726,13 @@ func (s *BotService) sendUpgradeOptions(chatID telego.ChatID, from *telego.User)
 			diffVIP = 10910.0
 		}
 
+		diffAccPayable := money.GrossUpNPDTaxRubles(diffAcc)
+		diffVIPPayable := money.GrossUpNPDTaxRubles(diffVIP)
+
 		reply := fmt.Sprintf(`🚀 <b>Апгрейд тарифа «%s»</b>
 
 Ваш текущий тариф: <b>%s</b> (%s ₽).
-Вы можете перейти на тариф с менторством или VIP, доплатив только разницу:
+Вы можете перейти на тариф с менторством или VIP, доплатив только разницу (с учётом налога НПД 4%% и чека ФНС):
 
 • <b>Акселератор:</b> доплата <b>%s ₽</b> (вместо %s ₽)
   <i>+ Личный аудит всех эссе и резюме</i>
@@ -716,13 +746,13 @@ func (s *BotService) sendUpgradeOptions(chatID telego.ChatID, from *telego.User)
 Выберите вариант апгрейда:`,
 			currentTitle,
 			currentTitle,
-			formatPriceRub(int(baseCost)),
-			formatPriceRub(int(diffAcc)),
-			formatPriceRub(int(pricing.AcceleratorPrice)),
-			formatPriceRub(int(diffVIP)),
-			formatPriceRub(int(pricing.VIPPrice)),
+			formatPriceRub(money.GrossUpNPDTaxInt(int(baseCost))),
+			formatPriceRub(int(diffAccPayable)),
+			formatPriceRub(money.GrossUpNPDTaxInt(int(pricing.AcceleratorPrice))),
+			formatPriceRub(int(diffVIPPayable)),
+			formatPriceRub(money.GrossUpNPDTaxInt(int(pricing.VIPPrice))),
 		)
-		m := tu.Message(chatID, reply).WithParseMode(telego.ModeHTML).WithReplyMarkup(UpgradeOptionsKeyboard("basic", diffAcc, diffVIP))
+		m := tu.Message(chatID, reply).WithParseMode(telego.ModeHTML).WithReplyMarkup(UpgradeOptionsKeyboard("basic", diffAccPayable, diffVIPPayable))
 		_, _ = s.bot.SendMessage(m)
 		return
 	}
@@ -732,11 +762,12 @@ func (s *BotService) sendUpgradeOptions(chatID telego.ChatID, from *telego.User)
 	if diff <= 0 {
 		diff = 8000.0
 	}
+	diffPayable := money.GrossUpNPDTaxRubles(diff)
 
 	reply := fmt.Sprintf(`👑 <b>Апгрейд тарифа «Акселератор» до VIP</b>
 
 Ваш текущий тариф: <b>Акселератор</b> (%s ₽).
-Вы можете перейти на максимальный уровень <b>VIP</b>, доплатив только разницу:
+Вы можете перейти на максимальный уровень <b>VIP</b>, доплатив только разницу (с учётом налога НПД 4%% и чека ФНС):
 
 • <b>VIP:</b> доплата <b>%s ₽</b> (вместо %s ₽)
   <i>+ Персональное менторство так называемого Иля 24/7</i>
@@ -744,21 +775,25 @@ func (s *BotService) sendUpgradeOptions(chatID telego.ChatID, from *telego.User)
   <i>+ Личное сопровождение визового этапа (J-1)</i>
 
 Нажмите кнопку ниже, чтобы перейти на VIP:`,
-		formatPriceRub(int(pricing.AcceleratorPrice)),
-		formatPriceRub(int(diff)),
-		formatPriceRub(int(pricing.VIPPrice)),
+		formatPriceRub(money.GrossUpNPDTaxInt(int(pricing.AcceleratorPrice))),
+		formatPriceRub(int(diffPayable)),
+		formatPriceRub(money.GrossUpNPDTaxInt(int(pricing.VIPPrice))),
 	)
-	m := tu.Message(chatID, reply).WithParseMode(telego.ModeHTML).WithReplyMarkup(UpgradeOptionsKeyboard("accelerator", diff))
+	m := tu.Message(chatID, reply).WithParseMode(telego.ModeHTML).WithReplyMarkup(UpgradeOptionsKeyboard("accelerator", diffPayable))
 	_, _ = s.bot.SendMessage(m)
 }
 
 func (s *BotService) handleUpgradePayment(chatID telego.ChatID, from *telego.User, targetTier string, amountDiff float64) {
+	netDiff := amountDiff
+	payableDiff := money.GrossUpNPDTaxRubles(netDiff)
+	taxPart := int(payableDiff) - int(math.Round(netDiff))
+
 	session := s.getSession(chatID.ID)
 	session.State = StateWaitingReceipt
 	session.IsUpgrade = true
 	session.UpgradeToTier = targetTier
 	session.SelectedTier = targetTier
-	session.UpgradeAmount = amountDiff
+	session.UpgradeAmount = payableDiff
 
 	if from != nil && s.db != nil {
 		var u models.User
@@ -782,11 +817,12 @@ func (s *BotService) handleUpgradePayment(chatID telego.ChatID, from *telego.Use
 		bankName = "БСПБ (Банк «Санкт-Петербург»)"
 	}
 
-	s.recordOrderIntent(from, targetTier, amountDiff, session.PromoCode, "telegram_sbp")
+	s.recordOrderIntent(from, targetTier, payableDiff, session.PromoCode, "telegram_sbp")
 
 	text := fmt.Sprintf(`🚀 <b>Оплата апгрейда до тарифа «%s»</b>
 
 💰 <b>Сумма доплаты: %s ₽</b>
+<i>Включая налог НПД 4%% (%s ₽ + %s ₽) — официальный чек ФНС придёт в этот чат автоматически.</i>
 
 🏛 <b>Оплата через СБП (0%% без комиссии):</b>
 • Банк: <b>%s</b>
@@ -797,7 +833,7 @@ func (s *BotService) handleUpgradePayment(chatID telego.ChatID, from *telego.Use
 📎 <b>Как завершить апгрейд:</b>
 1. Переведите точную сумму доплаты (<b>%s ₽</b>) через СБП.
 2. <b>Отправьте скриншот чека прямо сюда в чат бота!</b>
-3. Так называемый Иль подтвердит оплату и обновит ваш тариф.`, targetName, formatPriceRub(int(amountDiff)), bankName, strings.ToUpper(targetTier), formatPriceRub(int(amountDiff)))
+3. Так называемый Иль подтвердит оплату и обновит ваш тариф.`, targetName, formatPriceRub(int(payableDiff)), formatPriceRub(int(math.Round(netDiff))), formatPriceRub(taxPart), bankName, strings.ToUpper(targetTier), formatPriceRub(int(payableDiff)))
 
 	kb := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(

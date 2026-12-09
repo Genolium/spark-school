@@ -6,6 +6,7 @@ import { X, ShieldCheck, ArrowUpRight, QrCode, Send, Check, Tag } from "lucide-r
 import { BotLink } from "@/components/BotLink";
 import { api, PromoValidationResult, PlacesStats } from "@/lib/api";
 import { trackFunnelStep, buildCheckoutStartParam, BOT_URL } from "@/lib/analytics";
+import { grossUpNpdTax, npdTaxAmount } from "@/lib/npd-tax";
 
 export type PricingTier = "basic" | "accelerator" | "vip";
 
@@ -140,10 +141,15 @@ export function PaymentModal({ isOpen, onClose, initialTier = "accelerator" }: P
   };
 
   const activeTierConfig = tiersConfig[tier];
-  const finalPrice = promoResult?.valid
+  const basePayablePrice = grossUpNpdTax(activeTierConfig.price);
+  const netAfterPromo = promoResult?.valid
     ? Math.round(promoResult.final_price)
     : activeTierConfig.price;
-  const currentDiscountAmount = activeTierConfig.price - finalPrice;
+  const finalPrice = promoResult?.valid && promoResult.payable_price
+    ? Math.round(promoResult.payable_price)
+    : grossUpNpdTax(netAfterPromo);
+  const taxSurcharge = npdTaxAmount(netAfterPromo);
+  const currentDiscountAmount = Math.max(0, basePayablePrice - finalPrice);
 
   // Telegram deep link parameters accept only [a-zA-Z0-9_-] and max 64 characters
   const cleanUsername = tgUsername.replace("@", "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -210,6 +216,7 @@ export function PaymentModal({ isOpen, onClose, initialTier = "accelerator" }: P
                 <div className="grid grid-cols-3 gap-2">
                   {(["basic", "accelerator", "vip"] as PricingTier[]).map((t) => {
                     const cfg = tiersConfig[t];
+                    const cfgPayable = grossUpNpdTax(cfg.price);
                     const isSelected = tier === t;
                     return (
                       <button
@@ -217,7 +224,7 @@ export function PaymentModal({ isOpen, onClose, initialTier = "accelerator" }: P
                         type="button"
                         onClick={() => {
                           setTier(t);
-                          trackFunnelStep("pricing_select_tier", { tier: t, price: cfg.price });
+                          trackFunnelStep("pricing_select_tier", { tier: t, price: cfgPayable });
                           if (promoResult?.valid) {
                             // Automatically recalculate promo on tier switch
                             api.validatePromoCode(promoResult.code, t, cfg.price).then(setPromoResult).catch(() => {});
@@ -231,7 +238,7 @@ export function PaymentModal({ isOpen, onClose, initialTier = "accelerator" }: P
                       >
                         <span className="text-[11px] leading-tight truncate w-full">{cfg.name}</span>
                         <span className="text-xs font-bold font-mono">
-                          {cfg.price.toLocaleString("ru-RU")} ₽
+                          {cfgPayable.toLocaleString("ru-RU")} ₽
                         </span>
                       </button>
                     );
@@ -253,7 +260,7 @@ export function PaymentModal({ isOpen, onClose, initialTier = "accelerator" }: P
                   {promoResult?.valid ? (
                     <div>
                       <span className="line-through text-slate-500 dark:text-slate-400 text-xs font-mono mr-1.5">
-                        {activeTierConfig.price.toLocaleString("ru-RU")} ₽
+                        {basePayablePrice.toLocaleString("ru-RU")} ₽
                       </span>
                       <span className="text-emerald-600 dark:text-emerald-400 font-black font-mono text-lg">
                         {finalPrice.toLocaleString("ru-RU")} ₽
@@ -264,6 +271,9 @@ export function PaymentModal({ isOpen, onClose, initialTier = "accelerator" }: P
                       {finalPrice.toLocaleString("ru-RU")} ₽
                     </div>
                   )}
+                  <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                    вкл. налог НПД 4% (+{taxSurcharge.toLocaleString("ru-RU")} ₽)
+                  </div>
                 </div>
               </div>
 

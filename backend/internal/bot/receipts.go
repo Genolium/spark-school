@@ -74,7 +74,7 @@ func (s *BotService) HandleReceiptUpload(msg *telego.Message) error {
 	if chosenTier == "audit_essay" || strings.ToLower(strings.TrimSpace(session.UpgradeToTier)) == "audit_essay" {
 		isUpgrade = true
 		chosenTier = "audit_essay"
-		amount = 1900.0
+		amount = money.GrossUpNPDTaxRubles(1900.0)
 	} else if session.IsUpgrade && session.UpgradeAmount > 0 {
 		isUpgrade = true
 		amount = session.UpgradeAmount
@@ -86,7 +86,12 @@ func (s *BotService) HandleReceiptUpload(msg *telego.Message) error {
 			isUpgrade = true
 			upgradeCurrentTier = "accelerator"
 			chosenTier = "vip"
-			amount = 8000.0
+			pricing := s.pricingForSession(session)
+			diff := pricing.VIPPrice - pricing.AcceleratorPrice
+			if diff <= 0 {
+				diff = 8000.0
+			}
+			amount = money.GrossUpNPDTaxRubles(diff)
 		}
 	}
 
@@ -125,8 +130,9 @@ func (s *BotService) HandleReceiptUpload(msg *telego.Message) error {
 			pct = session.DiscountPct
 		}
 		if pct > 0 {
-			amount = amount * (1.0 - float64(pct)/100.0)
+			amount = money.DiscountedRubles(amount, pct)
 		}
+		amount = money.GrossUpNPDTaxRubles(amount)
 	}
 
 	username := msg.From.Username

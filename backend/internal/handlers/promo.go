@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/spark-school/backend/internal/models"
+	"github.com/spark-school/backend/internal/money"
 	"gorm.io/gorm"
 )
 
@@ -39,6 +40,9 @@ type ValidatePromoResponse struct {
 	OriginalPrice   float64 `json:"original_price"`
 	DiscountAmount  float64 `json:"discount_amount"`
 	FinalPrice      float64 `json:"final_price"`
+	TaxRate         int     `json:"tax_rate"`
+	TaxAmount       float64 `json:"tax_amount"`
+	PayablePrice    float64 `json:"payable_price"`
 	OwnerUsername   string  `json:"owner_username,omitempty"`
 	ApplicableTiers string  `json:"applicable_tiers,omitempty"`
 	Message         string  `json:"message,omitempty"`
@@ -79,6 +83,9 @@ func (h *PromoHandler) Validate(c *gin.Context) {
 			Valid:         false,
 			OriginalPrice: targetPrice,
 			FinalPrice:    targetPrice,
+			TaxRate:       money.NPDTaxRatePercent,
+			TaxAmount:     money.NPDTaxAmountRubles(targetPrice),
+			PayablePrice:  money.GrossUpNPDTaxRubles(targetPrice),
 			Message:       "Промокод не указан",
 		})
 		return
@@ -92,6 +99,9 @@ func (h *PromoHandler) Validate(c *gin.Context) {
 			Code:          cleanCode,
 			OriginalPrice: targetPrice,
 			FinalPrice:    targetPrice,
+			TaxRate:       money.NPDTaxRatePercent,
+			TaxAmount:     money.NPDTaxAmountRubles(targetPrice),
+			PayablePrice:  money.GrossUpNPDTaxRubles(targetPrice),
 			Message:       "Промокод не найден или срок его действия истек",
 		})
 		return
@@ -103,6 +113,9 @@ func (h *PromoHandler) Validate(c *gin.Context) {
 			Code:            promo.Code,
 			OriginalPrice:   targetPrice,
 			FinalPrice:      targetPrice,
+			TaxRate:         money.NPDTaxRatePercent,
+			TaxAmount:       money.NPDTaxAmountRubles(targetPrice),
+			PayablePrice:    money.GrossUpNPDTaxRubles(targetPrice),
 			ApplicableTiers: promo.ApplicableTiers,
 			Message:         "Промокод не действует на этот тариф",
 		})
@@ -114,8 +127,8 @@ func (h *PromoHandler) Validate(c *gin.Context) {
 		discountPercent = 5
 	}
 
-	discountAmount := (targetPrice * float64(discountPercent)) / 100.0
-	finalPrice := targetPrice - discountAmount
+	finalPrice := money.DiscountedRubles(targetPrice, discountPercent)
+	discountAmount := targetPrice - finalPrice
 
 	c.JSON(http.StatusOK, ValidatePromoResponse{
 		Valid:           true,
@@ -124,6 +137,9 @@ func (h *PromoHandler) Validate(c *gin.Context) {
 		OriginalPrice:   targetPrice,
 		DiscountAmount:  discountAmount,
 		FinalPrice:      finalPrice,
+		TaxRate:         money.NPDTaxRatePercent,
+		TaxAmount:       money.NPDTaxAmountRubles(finalPrice),
+		PayablePrice:    money.GrossUpNPDTaxRubles(finalPrice),
 		OwnerUsername:   promo.OwnerUsername,
 		Message:         "Промокод успешно применён!",
 	})

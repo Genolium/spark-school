@@ -8,6 +8,7 @@ import { api, PlacesStats, CoursePricing } from "@/lib/api";
 import { trackFunnelStep } from "@/lib/analytics";
 import { getExperiment } from "@/lib/experiments";
 import { DEFAULT_PRICING, isPricingSalesClosed } from "@/lib/pricing-defaults";
+import { grossUpNpdTax } from "@/lib/npd-tax";
 
 interface HeroProps {
   onOpenPayment?: () => void;
@@ -39,7 +40,8 @@ export function Hero({ onOpenChances }: HeroProps) {
         pricing.accelerator_enabled !== false ? pricing.accelerator_price : null,
         pricing.vip_enabled !== false ? pricing.vip_price : null,
       ].filter((p): p is number => typeof p === "number" && p > 0);
-  const minPrice = validPrices.length > 0 ? Math.min(...validPrices) : 3333;
+  const minNetPrice = validPrices.length > 0 ? Math.min(...validPrices) : 3333;
+  const minPrice = grossUpNpdTax(minNetPrice);
 
   // A/B winner (p = 0.049, 7 payments vs 1 for the control): the "path to
   // the grant" headline is now permanent.

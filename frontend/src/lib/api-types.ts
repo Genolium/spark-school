@@ -125,6 +125,9 @@ export interface ValidatePromoResponse {
   original_price: number;
   discount_amount: number;
   final_price: number;
+  tax_rate?: number;
+  tax_amount?: number;
+  payable_price?: number;
   owner_username?: string;
   message?: string;
 }

@@ -68,3 +68,58 @@ func Parse(raw string) (Kopecks, error) {
 	}
 	return FromRubles(value), nil
 }
+
+// NPDTaxRatePercent is the Russian self-employed (НПД) tax rate for payments from individuals (4%).
+const NPDTaxRatePercent = 4
+
+// DiscountedRubles applies a percentage discount and rounds half-up to whole rubles
+// so site, YooKassa, and Telegram bot amounts match to the exact ruble.
+func DiscountedRubles(baseRubles float64, discountPercent int) float64 {
+	if baseRubles <= 0 || math.IsNaN(baseRubles) || math.IsInf(baseRubles, 0) {
+		return 0
+	}
+	if discountPercent <= 0 {
+		return math.Round(baseRubles)
+	}
+	if discountPercent >= 100 {
+		return 0
+	}
+	return math.Round(baseRubles * (1.0 - float64(discountPercent)/100.0))
+}
+
+// GrossUpNPDTaxRubles computes the payable ruble amount that covers the 4% NPD tax:
+// ceil(net / 0.96) rounded up to 1 RUB using exact kopeck arithmetic:
+// gross * 0.96 >= net and (gross - 1) * 0.96 < net.
+func GrossUpNPDTaxRubles(netRubles float64) float64 {
+	if netRubles <= 0 || math.IsNaN(netRubles) || math.IsInf(netRubles, 0) {
+		return 0
+	}
+	k := int64(FromRubles(netRubles))
+	if k <= 0 {
+		return 0
+	}
+	grossRubles := (k + 95) / 96
+	return float64(grossRubles)
+}
+
+// GrossUpNPDTaxInt computes ceil(net / 0.96) for integer ruble amounts.
+func GrossUpNPDTaxInt(netRubles int) int {
+	if netRubles <= 0 {
+		return 0
+	}
+	return (netRubles*100 + 95) / 96
+}
+
+// NPDTaxAmountRubles returns the tax surcharge added on top of netRubles so that
+// after deducting 4% NPD tax from the gross payment, at least netRubles remains.
+func NPDTaxAmountRubles(netRubles float64) float64 {
+	if netRubles <= 0 || math.IsNaN(netRubles) || math.IsInf(netRubles, 0) {
+		return 0
+	}
+	gross := GrossUpNPDTaxRubles(netRubles)
+	diff := gross - netRubles
+	if diff < 0 {
+		return 0
+	}
+	return math.Round(diff*100) / 100
+}

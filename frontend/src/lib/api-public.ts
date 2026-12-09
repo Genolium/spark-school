@@ -2,6 +2,7 @@
 
 import { API_BASE } from "./api-base";
 import { DEFAULT_PRICING } from "./pricing-defaults";
+import { discountedNetRubles, grossUpNpdTax, npdTaxAmount, NPD_TAX_RATE_PERCENT } from "./npd-tax";
 import type { PlacesStats, CoursePricing, ValidatePromoResponse, UserProfile, AdminStats, PayoutRequest, PromoCode, AffiliateStats, ExperimentMetric, DeadOutboxEvent, FunnelData } from "./api-types";
 
 export const publicApi = {
@@ -65,14 +66,18 @@ export const publicApi = {
 
       const clean = code.trim().toUpperCase();
       if (clean === "START5" || clean === "IL5" || clean === "SPARK5" || clean.endsWith("5")) {
-        const discountAmount = Math.round((basePrice * 5) / 100);
+        const finalNet = discountedNetRubles(basePrice, 5);
+        const discountAmount = basePrice - finalNet;
         return {
           valid: true,
           code: clean,
           discount_percent: 5,
           original_price: basePrice,
           discount_amount: discountAmount,
-          final_price: basePrice - discountAmount,
+          final_price: finalNet,
+          tax_rate: NPD_TAX_RATE_PERCENT,
+          tax_amount: npdTaxAmount(finalNet),
+          payable_price: grossUpNpdTax(finalNet),
           owner_username: "partner",
           message: "Промокод успешно применён!",
         };
@@ -84,6 +89,9 @@ export const publicApi = {
         original_price: basePrice,
         discount_amount: 0,
         final_price: basePrice,
+        tax_rate: NPD_TAX_RATE_PERCENT,
+        tax_amount: npdTaxAmount(basePrice),
+        payable_price: grossUpNpdTax(basePrice),
         message: "Промокод не найден",
       };
     }

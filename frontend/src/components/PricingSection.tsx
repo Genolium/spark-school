@@ -9,6 +9,7 @@ import { DeadlineCountdown } from "./DeadlineCountdown";
 import { trackFunnelStep } from "@/lib/analytics";
 import { getExperiment } from "@/lib/experiments";
 import { DEFAULT_PRICING, isPricingSalesClosed } from "@/lib/pricing-defaults";
+import { grossUpNpdTax } from "@/lib/npd-tax";
 
 interface PricingSectionProps {
   onOpenPayment?: (tier?: "basic" | "basic_feedback" | "accelerator" | "vip") => void;
@@ -40,18 +41,22 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
   const vipEnabled = !salesClosed && pricing.vip_enabled !== false;
   const anyTierDisabled = !basicEnabled || !basicFeedbackEnabled || !acceleratorEnabled || !vipEnabled;
 
-  const basicPrice = pricing.basic_price || DEFAULT_PRICING.basic_price || 3333;
+  const basicNetPrice = pricing.basic_price || DEFAULT_PRICING.basic_price || 3333;
+  const basicPrice = grossUpNpdTax(basicNetPrice);
   const basicOldPrice = (pricing.basic_old_price && pricing.basic_old_price > basicPrice)
     ? pricing.basic_old_price
     : null;
-  const basicFeedbackPrice = pricing.basic_feedback_price || DEFAULT_PRICING.basic_feedback_price || 5000;
+  const basicFeedbackNetPrice = pricing.basic_feedback_price || DEFAULT_PRICING.basic_feedback_price || 5000;
+  const basicFeedbackPrice = grossUpNpdTax(basicFeedbackNetPrice);
   const basicFeedbackOldPrice = (pricing.basic_feedback_old_price && pricing.basic_feedback_old_price > basicFeedbackPrice)
     ? pricing.basic_feedback_old_price
     : null;
-  const accOldPrice = pricing.accelerator_old_price > pricing.accelerator_price
+  const accPrice = grossUpNpdTax(pricing.accelerator_price);
+  const accOldPrice = pricing.accelerator_old_price > accPrice
     ? pricing.accelerator_old_price
     : null;
-  const vipOldPrice = pricing.vip_old_price > pricing.vip_price
+  const vipPrice = grossUpNpdTax(pricing.vip_price);
+  const vipOldPrice = pricing.vip_old_price > vipPrice
     ? pricing.vip_old_price
     : null;
 
@@ -147,7 +152,7 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
                 </span>
               </div>
               <div className="text-3xl sm:text-4xl font-black font-mono text-emerald-600 dark:text-emerald-400 my-1">
-                {formatRub(pricing.accelerator_price)} ₽
+                {formatRub(accPrice)} ₽
               </div>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-doc leading-relaxed mt-2 mb-4">
                 Сравнимо со стоимостью нескольких уроков с репетитором по английскому. Разовая инвестиция за полный цикл подготовки под ключ против риска упустить грант $20,000.
@@ -261,6 +266,9 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
               <div className="text-3xl sm:text-4xl font-black font-mono text-slate-900 dark:text-white tracking-tight">
                 {formatRub(basicPrice)} ₽
               </div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
+                вкл. налог НПД 4% и официальный чек ФНС
+              </div>
             </div>
 
             {/* Features */}
@@ -349,7 +357,10 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
                 </div>
               ) : null}
               <div className="text-3xl sm:text-4xl font-black font-mono text-emerald-600 dark:text-emerald-400 tracking-tight">
-                {formatRub(pricing.accelerator_price)} ₽
+                {formatRub(accPrice)} ₽
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
+                вкл. налог НПД 4% и официальный чек ФНС
               </div>
             </div>
 
@@ -387,14 +398,14 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
             disabled={!acceleratorEnabled}
             onClick={() => {
               if (!acceleratorEnabled) return;
-              trackFunnelStep("pricing_select_tier", { tier: "accelerator", price: pricing.accelerator_price });
+              trackFunnelStep("pricing_select_tier", { tier: "accelerator", price: accPrice });
               onOpenPayment?.("accelerator");
             }}
             className="btn-primary-mono w-full py-4 text-sm font-bold flex items-center justify-center gap-2 group shadow-xl active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <span>
               {acceleratorEnabled
-                ? (pricingCtaVariant === "action" ? "Оплатить и начать" : `Занять место за ${formatRub(pricing.accelerator_price)} ₽`)
+                ? (pricingCtaVariant === "action" ? "Оплатить и начать" : `Занять место за ${formatRub(accPrice)} ₽`)
                 : salesClosed
                   ? "Продажи закрыты до 2-го этапа"
                   : "Покупка временно недоступна"}
@@ -439,7 +450,10 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
                 </div>
               ) : null}
               <div className="text-3xl sm:text-4xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight">
-                {formatRub(pricing.vip_price)} ₽
+                {formatRub(vipPrice)} ₽
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
+                вкл. налог НПД 4% и официальный чек ФНС
               </div>
             </div>
 
@@ -473,12 +487,12 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
             disabled={!vipEnabled}
             onClick={() => {
               if (!vipEnabled) return;
-              trackFunnelStep("pricing_select_tier", { tier: "vip", price: pricing.vip_price });
+              trackFunnelStep("pricing_select_tier", { tier: "vip", price: vipPrice });
               onOpenPayment?.("vip");
             }}
             className="w-full py-3.5 px-4 rounded-2xl bento-pill hover:bg-amber-500/15 border border-amber-500/30 text-xs sm:text-sm font-mono font-bold text-amber-700 dark:text-amber-300 flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
           >
-            <span>{vipEnabled ? `Выбрать VIP (${formatRub(pricing.vip_price)} ₽)` : salesClosed ? "Продажи закрыты до 2-го этапа" : "Покупка временно недоступна"}</span>
+            <span>{vipEnabled ? `Выбрать VIP (${formatRub(vipPrice)} ₽)` : salesClosed ? "Продажи закрыты до 2-го этапа" : "Покупка временно недоступна"}</span>
             <ArrowUpRight className="w-4 h-4" />
           </button>
         </motion.div>
@@ -535,6 +549,9 @@ export function PricingSection({ onOpenPayment }: PricingSectionProps) {
               ) : null}
               <div className="text-3xl sm:text-4xl font-black font-mono text-sky-600 dark:text-sky-400 tracking-tight">
                 {formatRub(basicFeedbackPrice)} ₽
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
+                вкл. налог НПД 4% и официальный чек ФНС
               </div>
             </div>
 

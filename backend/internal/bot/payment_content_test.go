@@ -24,8 +24,9 @@ func TestPaymentDetailsContent_UsesPromoPercentAndTierScope(t *testing.T) {
 	text, keyboard := service.paymentDetailsContent(session, pricing, true)
 	for _, want := range []string{
 		"Скидка 14%",
-		"8 591",  // 9 990 − 14%
-		"13 751", // 15 990 − 14%
+		"8 949",  // ceil((9 990 − 14%) / 0.96) = ceil(8 591 / 0.96)
+		"14 324", // ceil((15 990 − 14%) / 0.96) = ceil(13 751 / 0.96)
+		"налога НПД 4%",
 		"промокод на этот тариф не действует", // Basic is excluded
 		"Акселератор, VIP",
 	} {
@@ -41,12 +42,12 @@ func TestPaymentDetailsContent_UsesPromoPercentAndTierScope(t *testing.T) {
 		t.Fatal("expected a keyboard")
 	}
 	firstButton := keyboard.InlineKeyboard[0][0].Text
-	if !strings.Contains(firstButton, "3 333") || strings.Contains(firstButton, "скидкой") {
-		t.Errorf("basic button must show the full price without a discount, got %q", firstButton)
+	if !strings.Contains(firstButton, "3 472") || strings.Contains(firstButton, "скидкой") {
+		t.Errorf("basic button must show the full price with 4%% NPD tax without a discount, got %q", firstButton)
 	}
 	accButton := keyboard.InlineKeyboard[1][0].Text
-	if !strings.Contains(accButton, "8 591") {
-		t.Errorf("accelerator button must show the discounted price, got %q", accButton)
+	if !strings.Contains(accButton, "8 949") {
+		t.Errorf("accelerator button must show the discounted price with 4%% NPD tax, got %q", accButton)
 	}
 }
 

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { api, CoursePricing } from "@/lib/api";
 import { DEFAULT_PRICING, DEFAULT_SALES_CLOSE_AT, isPricingSalesClosed } from "@/lib/pricing-defaults";
+import { grossUpNpdTax } from "@/lib/npd-tax";
 import {
   DollarSign,
   Save,
@@ -301,6 +302,20 @@ export function PricingSettingsTable() {
             <Bot className="w-3.5 h-3.5" />
             <span>Telegram Bot</span>
           </div>
+        </div>
+      </div>
+
+      {/* NPD 4% Tax Coverage Summary */}
+      <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-xs font-mono text-emerald-900 dark:text-emerald-200 flex flex-col gap-1.5">
+        <div className="font-bold">
+          Автопокрытие налога самозанятого НПД 4% (формула: сумма ÷ 0.96 с округлением вверх до 1 ₽)
+        </div>
+        <div className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
+          В полях ниже указывается чистая целевая сумма на руки. На сайте, в боте, ЮKassa и в чеке ФНС «Мой налог» клиент платит:
+          {" "}Базовый — <b>{formatRub(grossUpNpdTax(pricing.basic_price || 3333))} ₽</b>,
+          {" "}Базовый + ОС — <b>{formatRub(grossUpNpdTax(pricing.basic_feedback_price || 5000))} ₽</b>,
+          {" "}Акселератор — <b>{formatRub(grossUpNpdTax(pricing.accelerator_price))} ₽</b>,
+          {" "}VIP — <b>{formatRub(grossUpNpdTax(pricing.vip_price))} ₽</b>.
         </div>
       </div>
 
