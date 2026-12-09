@@ -88,3 +88,7 @@ __pycache__/
 
 # Next.js generated
 frontend/AGENTS.md
+
+# Local knowledge base (kept local only)
+knowledge/
+
