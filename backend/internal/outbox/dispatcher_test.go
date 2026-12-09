@@ -154,3 +154,66 @@ func TestOutbox_ProcessSingleEvent_HandlesError(t *testing.T) {
 		t.Errorf("expected notification function to be called once, got %d", callCount)
 	}
 }
+
+func TestOutbox_NPDReceiptSuccessAndUncertainOutcomeNoRetry(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:outbox_npd?mode=memory&cache=shared"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.OutboxEvent{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotPaymentID string
+	dispatcher := NewDispatcher(db, nil, nil)
+	dispatcher.SetNPDReceiptHandler(func(p NPDReceiptPayload) error {
+		gotPaymentID = p.PaymentID
+		if p.PaymentID == "PAY_TIMEOUT" {
+			return errors.New("FNS /income timeout — uncertain outcome")
+		}
+		return nil
+	})
+
+	// 1. Happy path
+	okBytes, _ := json.Marshal(NPDReceiptPayload{PaymentID: "PAY_OK"})
+	okEvent := models.OutboxEvent{
+		EventType:  "npd_receipt",
+		Payload:    string(okBytes),
+		Status:     "pending",
+		MaxRetries: 5,
+		CreatedAt:  time.Now(),
+	}
+	if err := db.Create(&okEvent).Error; err != nil {
+		t.Fatal(err)
+	}
+	dispatcher.processSingleEvent(okEvent)
+	if gotPaymentID != "PAY_OK" {
+		t.Fatalf("expected handler called with PAY_OK, got %q", gotPaymentID)
+	}
+	var reloadedOK models.OutboxEvent
+	db.First(&reloadedOK, okEvent.ID)
+	if reloadedOK.Status != "completed" {
+		t.Fatalf("expected status 'completed', got %q", reloadedOK.Status)
+	}
+
+	// 2. Uncertain timeout must immediately become failed (retry_count == max_retries, never auto-retried)
+	timeoutBytes, _ := json.Marshal(NPDReceiptPayload{PaymentID: "PAY_TIMEOUT"})
+	timeoutEvent := models.OutboxEvent{
+		EventType:  "npd_receipt",
+		Payload:    string(timeoutBytes),
+		Status:     "pending",
+		MaxRetries: 5,
+		CreatedAt:  time.Now(),
+	}
+	if err := db.Create(&timeoutEvent).Error; err != nil {
+		t.Fatal(err)
+	}
+	dispatcher.processSingleEvent(timeoutEvent)
+	var reloadedTimeout models.OutboxEvent
+	db.First(&reloadedTimeout, timeoutEvent.ID)
+	if reloadedTimeout.Status != "failed" || reloadedTimeout.RetryCount != timeoutEvent.MaxRetries {
+		t.Fatalf("uncertain FNS timeout must move directly to 'failed' with exhausted retries, got status=%q retry=%d", reloadedTimeout.Status, reloadedTimeout.RetryCount)
+	}
+}

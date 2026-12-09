@@ -66,8 +66,15 @@ func main() {
 	// Services
 	affiliateService := services.NewAffiliateService(db)
 	botService := bot.NewBotService(cfg, db)
+	moyNalogClient := services.NewMoyNalogClient(cfg, db)
+	npdService := services.NewNPDReceiptService(db, cfg, moyNalogClient, botService.SendFiscalReceipt, botService.SendNotification)
+	if npdService.Configured() {
+		log.Printf("[NPD] FNS 'Мой налог' auto-receipts enabled (INN: %s, paymentType: %s)", services.MaskINN(moyNalogClient.INN()), moyNalogClient.PaymentType())
+	} else {
+		log.Println("[NPD] FNS 'Мой налог' auto-receipts disabled (set NPD_INN and NPD_PASSWORD to enable)")
+	}
 
-	// Outbox Dispatcher for guaranteed async event delivery (Telegram notifications, admin review cards)
+	// Outbox Dispatcher for guaranteed async event delivery (Telegram notifications, admin review cards, FNS receipts)
 	outboxDispatcher := outbox.NewDispatcher(db, botService.SendNotification, func(adminID int64, payload outbox.AdminAlertPayload) error {
 		var receipt models.PaymentReceipt
 		if err := db.First(&receipt, payload.ReceiptID).Error; err == nil {
@@ -75,6 +82,15 @@ func main() {
 		}
 		return nil
 	}, botService.DeliverPaymentNotice)
+	outboxDispatcher.SetNPDReceiptHandler(func(payload outbox.NPDReceiptPayload) error {
+		if !npdService.Configured() {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		defer cancel()
+		_, err := npdService.IssueForPayment(ctx, payload.PaymentID, true, true)
+		return err
+	})
 	outboxDispatcher.Start()
 	defer outboxDispatcher.Stop()
 
@@ -103,6 +119,7 @@ func main() {
 	affiliateHandler := handlers.NewAffiliateHandler(db, cfg, affiliateService)
 	adminHandler := handlers.NewAdminHandler(db, cfg, affiliateService, botService.SendNotification, botService.CreateOneTimeInviteLink)
 	adminHandler.SetReceiptSender(botService.SendFiscalReceipt)
+	adminHandler.SetNPDReceiptService(npdService)
 	adminHandler.SetDigestSender(func() error {
 		_, err := botService.SendCuratorDailyDigest()
 		return err
@@ -371,6 +388,9 @@ func main() {
 			adminGroup.POST("/users/:id/access", adminHandler.ToggleAccess)
 			adminGroup.POST("/users/:id/receipt-issued", adminHandler.ToggleReceiptIssued)
 			adminGroup.POST("/users/:id/issue-receipt", adminHandler.IssueReceipt)
+			adminGroup.GET("/npd/status", adminHandler.GetNPDStatus)
+			adminGroup.POST("/npd/retry", adminHandler.RetryNPDReceipts)
+			adminGroup.POST("/npd/cancel", adminHandler.CancelNPDReceipt)
 			adminGroup.GET("/payouts", adminHandler.ListPayouts)
 			adminGroup.POST("/payouts/:id/approve", adminHandler.ApprovePayout)
 			adminGroup.POST("/payouts/:id/reject", adminHandler.RejectPayout)

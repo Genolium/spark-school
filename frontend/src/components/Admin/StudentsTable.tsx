@@ -23,7 +23,7 @@ import {
   Send,
   FileCheck,
 } from "lucide-react";
-import { UserProfile, api } from "@/lib/api";
+import { UserProfile, NPDStatus, api } from "@/lib/api";
 
 interface StudentsTableProps {
   students: UserProfile[];
@@ -122,10 +122,23 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
   const [issuingReceipt, setIssuingReceipt] = useState(false);
   const [receiptSuccessMsg, setReceiptSuccessMsg] = useState<string | null>(null);
   const [studentSearchTerm, setStudentSearchTerm] = useState("");
+  const [npdStatus, setNpdStatus] = useState<NPDStatus | null>(null);
+  const [retryingNPD, setRetryingNPD] = useState(false);
+  const [npdBanner, setNpdBanner] = useState<string | null>(null);
 
   const unissuedCount = (students || []).filter((s) => s.has_access && !s.receipt_issued).length;
+  const npdPendingCount = npdStatus?.configured
+    ? (npdStatus.stats?.pending_missing || 0)
+    : 0;
+
+  const refreshNpdStatus = React.useCallback(() => {
+    api.getNPDStatus().then((st) => {
+      if (st) setNpdStatus(st);
+    }).catch(() => {});
+  }, []);
 
   React.useEffect(() => {
+    refreshNpdStatus();
     api.getCoursePricing().then((p) => {
       if (p) {
         setCoursePricing({
@@ -137,7 +150,26 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
         setActivateAmount(String(p.accelerator_price || 10900));
       }
     }).catch(() => {});
-  }, []);
+  }, [refreshNpdStatus]);
+
+  const handleRetryNPD = async () => {
+    setRetryingNPD(true);
+    setNpdBanner(null);
+    setError(null);
+    const res = await api.retryNPDReceipts(undefined, 50);
+    setRetryingNPD(false);
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    setNpdBanner(
+      res.processed === 0
+        ? "Все оплаченные транзакции уже фискализированы в ФНС «Мой налог»."
+        : `ФНС «Мой налог»: обработано ${res.processed}, пробито ${res.issued}, ошибок ${res.failed}.`
+    );
+    refreshNpdStatus();
+    onRefresh();
+  };
 
   const isFiltered =
     query.trim() !== "" ||
@@ -423,6 +455,11 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
       return;
     }
 
+    const finalUrl = res.receipt_url ?? cleanUrl;
+    const finalNumber = res.receipt_number ?? cleanNumber;
+    if (finalUrl) setReceiptUrl(finalUrl);
+    if (finalNumber) setReceiptNumber(finalNumber);
+
     setReceiptSuccessMsg(res.message || "Чек успешно сформирован и отправлен ученику в Telegram!");
 
     if (serverStudents) {
@@ -433,9 +470,9 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
                 ? {
                     ...s,
                     receipt_issued: true,
-                    receipt_issued_at: new Date().toISOString(),
-                    receipt_url: cleanUrl,
-                    receipt_number: cleanNumber,
+                    receipt_issued_at: res.receipt_issued_at || new Date().toISOString(),
+                    receipt_url: finalUrl,
+                    receipt_number: finalNumber,
                     paid_amount: amountNum || s.paid_amount,
                   }
                 : s
@@ -444,6 +481,7 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
       );
     }
 
+    refreshNpdStatus();
     setTimeout(() => {
       setIsIssueModalOpen(false);
       onRefresh();
@@ -569,17 +607,39 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
             <h3 className="text-xl font-bold text-slate-900 dark:text-white">
               Управление студентами и ручной эквайринг
             </h3>
-            <p className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-1">
-              Сортировки по дате покупки и суммам • Чеки самозанятого «Мой налог» • Поиск и мгновенная активация
+            <p className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+              <span>Сортировки по дате покупки и суммам • Чеки самозанятого «Мой налог» • Поиск и мгновенная активация</span>
+              {npdStatus?.configured && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30"
+                  title={`Авточеки ФНС «Мой налог» активны (ИНН ${npdStatus.inn_masked}, пробито: ${npdStatus.stats?.issued ?? 0}, ошибок: ${npdStatus.stats?.failed ?? 0})`}
+                >
+                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                  <span>Авточеки ФНС ({npdStatus.inn_masked})</span>
+                </span>
+              )}
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
+            {npdPendingCount > 0 && (
+              <button
+                type="button"
+                disabled={retryingNPD}
+                onClick={handleRetryNPD}
+                className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-700 dark:text-amber-400 text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm active:scale-95 whitespace-nowrap disabled:opacity-50"
+                title="Допробить в ФНС «Мой налог» новые оплаты, для которых чек ещё не оформлен"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${retryingNPD ? "animate-spin" : ""}`} />
+                <span>{retryingNPD ? "Синхронизация..." : `Допробить в ФНС (${npdPendingCount})`}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => openIssueReceipt()}
               className="px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-mono font-bold flex items-center justify-center gap-2 transition-all shadow-sm active:scale-95 whitespace-nowrap"
-              title="Выбрать ученика, указать ссылку на чек из «Мой налог» и отправить в Telegram-бота"
+              title="Автоматически пробить чек в ФНС «Мой налог» или прикрепить ссылку вручную и отправить в Telegram-бота"
             >
               <Receipt className="w-4 h-4 text-emerald-500" />
               <span>Выписать чек</span>
@@ -601,6 +661,18 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
         </div>
 
         {/* Search & Filters Bar */}
+        {npdBanner && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-mono flex items-center justify-between gap-2">
+            <span>{npdBanner}</span>
+            <button
+              type="button"
+              onClick={() => setNpdBanner(null)}
+              className="text-[11px] opacity-70 hover:opacity-100"
+            >
+              ✕
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1389,13 +1461,17 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
             {issueReceiptTarget && (
               <div className="space-y-3.5 pt-1">
                 <label className="block text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                  Ссылка на чек в ФНС / «Мой налог» / ОФД:
+                  Ссылка на чек в ФНС / «Мой налог» / ОФД {npdStatus?.configured ? "(оставьте пустым для авто-ФНС)" : ""}:
                   <div className="relative mt-1">
                     <input
                       type="url"
                       value={receiptUrl}
                       onChange={(e) => setReceiptUrl(e.target.value)}
-                      placeholder="https://lknpd.nalog.ru/api/v1/receipt/.../print"
+                      placeholder={
+                        npdStatus?.configured
+                          ? "Оставьте пустым — чек автоматически пробьётся в ФНС «Мой налог»"
+                          : "https://lknpd.nalog.ru/api/v1/receipt/.../print"
+                      }
                       className={`${inputCls} pr-8`}
                     />
                     {receiptUrl && (
@@ -1411,7 +1487,9 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
                     )}
                   </div>
                   <span className="text-[10px] text-slate-400 mt-1 block">
-                    Скопируйте ссылку в приложении «Мой налог» (раздел «Чеки» ➔ открыть чек ➔ «Поделиться / Ссылка»)
+                    {npdStatus?.configured && !receiptUrl.trim() && !receiptNumber.trim()
+                      ? `Автоматический режим активен (ИНН ${npdStatus.inn_masked}): при отправке бэкенд сам зарегистрирует доход в «Мой налог» и прикрепит официальную ссылку.`
+                      : "Скопируйте ссылку в приложении «Мой налог» (раздел «Чеки» ➔ открыть чек ➔ «Поделиться / Ссылка») или оставьте пустой для автогенерации."}
                   </span>
                 </label>
 
@@ -1491,10 +1569,14 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
 
                     {/* Inline Button Preview */}
                     <div className="pt-2 flex flex-col gap-1.5">
-                      {receiptUrl ? (
+                      {receiptUrl || (npdStatus?.configured && !receiptNumber.trim()) ? (
                         <div className="w-full py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-mono text-xs font-bold text-center flex items-center justify-center gap-1.5 shadow-sm">
                           <Receipt className="w-3.5 h-3.5" />
-                          <span>🧾 Открыть официальный чек</span>
+                          <span>
+                            {receiptUrl
+                              ? "🧾 Открыть официальный чек"
+                              : "🧾 Открыть официальный чек (создастся в ФНС автоматически)"}
+                          </span>
                         </div>
                       ) : (
                         <div className="w-full py-1.5 px-3 rounded-xl border border-dashed border-slate-300 dark:border-white/20 text-slate-400 font-mono text-[10px] text-center">
@@ -1522,7 +1604,15 @@ export function StudentsTable({ students, onToggleAccess, onRefresh }: StudentsT
                 className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold disabled:opacity-50 transition-all shadow-md flex items-center justify-center gap-2"
               >
                 <FileCheck className="w-4 h-4" />
-                <span>{issuingReceipt ? "Формирование..." : "Выписать и отправить чек"}</span>
+                <span>
+                  {issuingReceipt
+                    ? "Формирование..."
+                    : npdStatus?.configured && !receiptUrl.trim() && !receiptNumber.trim()
+                    ? receiptSendTelegram
+                      ? "Пробить в ФНС и отправить"
+                      : "Пробить чек в ФНС"
+                    : "Выписать и отправить чек"}
+                </span>
               </button>
             </div>
           </form>

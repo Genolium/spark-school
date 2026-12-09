@@ -19,7 +19,7 @@ var DB *gorm.DB
 
 // RequiredSchemaVersion is the migration version a process needs before it is
 // considered ready to serve traffic.
-const RequiredSchemaVersion int64 = 31
+const RequiredSchemaVersion int64 = 32
 
 // MigrationVersion returns the latest applied Goose version.
 func MigrationVersion(db *gorm.DB) (int64, error) {
@@ -67,7 +67,9 @@ func ValidateSchema(db *gorm.DB) error {
 		columns []string
 	}{
 		{"users", []string{"telegram_id", "has_access", "tier", "paid_amount", "promo_code"}},
-		{"payment_transactions", []string{"payment_id", "amount", "status", "promo_code", "visitor_id", "source"}},
+		{"payment_transactions", []string{"payment_id", "amount", "status", "promo_code", "visitor_id", "source", "npd_receipt_uuid", "npd_receipt_url", "npd_receipt_status"}},
+		{"fiscal_receipts", []string{"payment_id", "source", "status"}},
+		{"npd_auth_state", []string{"access_token", "refresh_token", "token_expire_at", "device_id"}},
 		{"payment_receipts", []string{"amount", "status", "promo_code"}},
 		{"payment_orders", []string{"order_id", "amount", "status", "promo_code", "visitor_id"}},
 		{"course_pricings", []string{"basic_price", "basic_old_price", "basic_feedback_price", "basic_feedback_old_price", "accelerator_price", "accelerator_old_price", "vip_price", "vip_old_price", "basic_enabled", "basic_feedback_enabled", "accelerator_enabled", "vip_enabled", "sales_close_at", "bank_name"}},

@@ -45,15 +45,28 @@ type PaymentNoticePayload struct {
 	AdminID    int64   `json:"admin_id,omitempty"`
 }
 
+// NPDReceiptPayload triggers automatic FNS 'Мой налог' receipt issuance after
+// a payment transaction commits.
+type NPDReceiptPayload struct {
+	PaymentID string `json:"payment_id"`
+}
+
 // Dispatcher processes queued Outbox events with retries and exponential backoff.
 type Dispatcher struct {
 	db                  *gorm.DB
 	notifyFunc          func(telegramID int64, message string) error
 	sendReceiptCardFunc func(adminID int64, payload AdminAlertPayload) error
 	paymentNoticeFunc   func(payload PaymentNoticePayload) error
+	npdReceiptFunc      func(payload NPDReceiptPayload) error
 	pollInterval        time.Duration
 	stopChan            chan struct{}
 	wg                  sync.WaitGroup
+}
+
+// SetNPDReceiptHandler wires the handler for automatic FNS self-employed receipts.
+func (d *Dispatcher) SetNPDReceiptHandler(fn func(payload NPDReceiptPayload) error) *Dispatcher {
+	d.npdReceiptFunc = fn
+	return d
 }
 
 // NewDispatcher creates a new Outbox Dispatcher.
@@ -135,6 +148,28 @@ func EnqueuePaymentNoticeTx(tx *gorm.DB, payload PaymentNoticePayload) error {
 
 	event := models.OutboxEvent{
 		EventType:  "payment_notice",
+		Payload:    string(payloadBytes),
+		Status:     "pending",
+		CreatedAt:  time.Now(),
+		MaxRetries: 5,
+	}
+
+	return tx.Create(&event).Error
+}
+
+// EnqueueNPDReceiptTx enqueues automatic FNS 'Мой налог' receipt issuance inside
+// the same transaction that confirms the payment.
+func EnqueueNPDReceiptTx(tx *gorm.DB, payload NPDReceiptPayload) error {
+	if tx == nil {
+		return fmt.Errorf("transaction is nil")
+	}
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("failed to marshal npd receipt payload: %w", err)
+	}
+
+	event := models.OutboxEvent{
+		EventType:  "npd_receipt",
 		Payload:    string(payloadBytes),
 		Status:     "pending",
 		CreatedAt:  time.Now(),
@@ -265,6 +300,13 @@ func (d *Dispatcher) processSingleEvent(event models.OutboxEvent) {
 		} else if d.paymentNoticeFunc != nil {
 			procErr = d.paymentNoticeFunc(p)
 		}
+	case "npd_receipt":
+		var p NPDReceiptPayload
+		if err := json.Unmarshal([]byte(event.Payload), &p); err != nil {
+			procErr = err
+		} else if d.npdReceiptFunc != nil {
+			procErr = d.npdReceiptFunc(p)
+		}
 	default:
 		procErr = fmt.Errorf("unknown outbox event type: %s", event.EventType)
 	}
@@ -285,6 +327,11 @@ func (d *Dispatcher) processSingleEvent(event models.OutboxEvent) {
 				// Telegram will never accept this chat: retrying only creates
 				// repeated failed deliveries and monitoring noise.
 				newStatus = "ignored"
+				newCount = event.MaxRetries
+			} else if strings.Contains(strings.ToLower(procErr.Error()), "uncertain outcome") {
+				// FNS timed out after possibly accepting the receipt: do not auto-retry
+				// blindly to avoid creating a duplicate tax receipt; admin reviews in /admin.
+				newStatus = "failed"
 				newCount = event.MaxRetries
 			} else if newCount >= event.MaxRetries {
 				newStatus = "failed"

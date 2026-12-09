@@ -238,8 +238,12 @@ func (s *BotService) SendFiscalReceipt(telegramID int64, tier string, amount flo
 	switch strings.ToLower(tier) {
 	case "basic":
 		tierDisplay = "«Базовый»"
+	case "basic_feedback", "basic_plus":
+		tierDisplay = "«Базовый + 1 раунд ОС»"
 	case "vip":
 		tierDisplay = "«VIP»"
+	case "audit_essay", "audit":
+		tierDisplay = "«Аудит эссе»"
 	}
 
 	if strings.TrimSpace(serviceName) == "" {

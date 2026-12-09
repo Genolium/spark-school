@@ -62,6 +62,13 @@ services:
       - ANALYTICS_RETENTION_DAYS=${ANALYTICS_RETENTION_DAYS:-180}
       - SENTRY_DSN=${SENTRY_DSN:-}
       - DIGEST_HOUR=${DIGEST_HOUR:-21}
+      - NPD_ENABLED=${NPD_ENABLED:-1}
+      - NPD_INN=${NPD_INN:-}
+      - NPD_PASSWORD=${NPD_PASSWORD:-}
+      - NPD_REFRESH_TOKEN=${NPD_REFRESH_TOKEN:-}
+      - NPD_PAYMENT_TYPE=${NPD_PAYMENT_TYPE:-CASH}
+      - NPD_DEVICE_ID=${NPD_DEVICE_ID:-}
+      - NPD_API_BASE=${NPD_API_BASE:-https://lknpd.nalog.ru/api/v1}
     depends_on:
       postgres:
         condition: service_healthy
@@ -106,6 +113,13 @@ services:
       - TRIBUTE_API_KEY=${TRIBUTE_API_KEY:-}
       - ANTILOPAY_PUBLIC_KEY=${ANTILOPAY_PUBLIC_KEY:-}
       - ZOOM_MEETING_URL=${ZOOM_MEETING_URL:-}
+      - NPD_ENABLED=${NPD_ENABLED:-1}
+      - NPD_INN=${NPD_INN:-}
+      - NPD_PASSWORD=${NPD_PASSWORD:-}
+      - NPD_REFRESH_TOKEN=${NPD_REFRESH_TOKEN:-}
+      - NPD_PAYMENT_TYPE=${NPD_PAYMENT_TYPE:-CASH}
+      - NPD_DEVICE_ID=${NPD_DEVICE_ID:-}
+      - NPD_API_BASE=${NPD_API_BASE:-https://lknpd.nalog.ru/api/v1}
     depends_on:
       postgres:
         condition: service_healthy

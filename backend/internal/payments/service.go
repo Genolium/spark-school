@@ -447,7 +447,7 @@ func (s *Service) applyConfirmation(tx *gorm.DB, in ConfirmInput, result *Result
 	}); err != nil {
 		return err
 	}
-	return outbox.EnqueuePaymentNoticeTx(tx, outbox.PaymentNoticePayload{
+	if err := outbox.EnqueuePaymentNoticeTx(tx, outbox.PaymentNoticePayload{
 		Kind:       "admin",
 		TelegramID: in.TelegramID,
 		PaymentID:  in.PaymentID,
@@ -456,7 +456,19 @@ func (s *Service) applyConfirmation(tx *gorm.DB, in ConfirmInput, result *Result
 		Username:   in.Username,
 		PromoCode:  in.PromoCode,
 		Source:     in.Source,
-	})
+	}); err != nil {
+		return err
+	}
+
+	// 10. Queue automatic self-employed FNS ('Мой налог') receipt issuance for paid RUB transactions.
+	if in.Amount > 0 && (in.Currency == "" || strings.EqualFold(in.Currency, "RUB")) {
+		if err := outbox.EnqueueNPDReceiptTx(tx, outbox.NPDReceiptPayload{
+			PaymentID: in.PaymentID,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RequeueAccessNotification schedules a repeated delivery for an already

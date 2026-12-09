@@ -272,3 +272,31 @@ export interface FunnelData {
   };
 }
 
+export interface NPDStats {
+  issued: number;
+  failed: number;
+  pending_missing: number;
+  canceled: number;
+  legacy: number;
+}
+
+export interface NPDStatus {
+  configured: boolean;
+  inn_masked: string;
+  payment_type: string;
+  stats: NPDStats;
+  auth_ok?: boolean;
+  auth_error?: string;
+  display_name?: string;
+}
+
+export interface NPDSyncResult {
+  configured: boolean;
+  processed: number;
+  issued: number;
+  failed: number;
+  skipped: number;
+  error?: string;
+}
+
+

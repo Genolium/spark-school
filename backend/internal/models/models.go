@@ -166,6 +166,11 @@ type PaymentTransaction struct {
 	VisitorID        string     `gorm:"size:64;index" json:"visitor_id,omitempty"`
 	AttributionToken string     `gorm:"size:64;index" json:"attribution_token,omitempty"`
 	ConfirmedAt      *time.Time `json:"confirmed_at,omitempty"`
+	NPDReceiptUUID   string     `gorm:"column:npd_receipt_uuid;size:64;not null;default:''" json:"npd_receipt_uuid,omitempty"`
+	NPDReceiptURL    string     `gorm:"column:npd_receipt_url;size:512;not null;default:''" json:"npd_receipt_url,omitempty"`
+	NPDReceiptStatus string     `gorm:"column:npd_receipt_status;size:24;not null;default:''" json:"npd_receipt_status,omitempty"`
+	NPDReceiptError  string     `gorm:"column:npd_receipt_error;type:text;not null;default:''" json:"npd_receipt_error,omitempty"`
+	NPDReceiptAt     *time.Time `gorm:"column:npd_receipt_at" json:"npd_receipt_at,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
@@ -212,14 +217,31 @@ type FiscalReceipt struct {
 	ID            uint       `gorm:"primaryKey" json:"id"`
 	UserID        uint       `gorm:"index;not null" json:"user_id"`
 	TelegramID    int64      `gorm:"index;not null" json:"telegram_id"`
+	PaymentID     string     `gorm:"size:64;index;not null;default:''" json:"payment_id,omitempty"`
 	Amount        float64    `gorm:"type:numeric(10,2);not null" json:"amount"`
 	Tier          string     `gorm:"size:32" json:"tier"`
 	ReceiptURL    string     `gorm:"size:512" json:"receipt_url"`
 	ReceiptNumber string     `gorm:"size:64" json:"receipt_number"`
 	ServiceName   string     `gorm:"size:255" json:"service_name"`
+	Source        string     `gorm:"size:32;not null;default:'manual'" json:"source,omitempty"`
+	Status        string     `gorm:"size:24;not null;default:'issued'" json:"status,omitempty"`
 	SentToBot     bool       `gorm:"default:false" json:"sent_to_bot"`
 	SentAt        *time.Time `json:"sent_at,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
+}
+
+// NPDAuthState persists FNS 'Мой налог' OAuth session tokens across restarts and workers.
+type NPDAuthState struct {
+	ID            int        `gorm:"primaryKey;default:1" json:"id"`
+	AccessToken   string     `gorm:"type:text;not null;default:''" json:"-"`
+	RefreshToken  string     `gorm:"type:text;not null;default:''" json:"-"`
+	TokenExpireAt *time.Time `json:"token_expire_at,omitempty"`
+	DeviceID      string     `gorm:"size:64;not null;default:''" json:"device_id,omitempty"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+func (NPDAuthState) TableName() string {
+	return "npd_auth_state"
 }
 
 // StudentSubmission tracks essays, resumes, and video pitches submitted for curator review.

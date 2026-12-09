@@ -42,6 +42,13 @@ type Config struct {
 	TrustedProxies         []string
 	AnalyticsRetentionDays int
 	SentryDSN              string
+	NPDEnabled             bool
+	NPDINN                 string
+	NPDPassword            string
+	NPDRefreshToken        string
+	NPDPaymentType         string
+	NPDDeviceID            string
+	NPDAPIBase             string
 }
 
 // Known insecure production defaults that must never be used.
@@ -102,6 +109,13 @@ func Load() *Config {
 		TrustedProxies:         parseList(getEnv("TRUSTED_PROXIES", "127.0.0.1,::1")),
 		AnalyticsRetentionDays: parseIntEnv("ANALYTICS_RETENTION_DAYS", 180),
 		SentryDSN:              strings.TrimSpace(os.Getenv("SENTRY_DSN")),
+		NPDEnabled:             parseBoolDefaultTrue(os.Getenv("NPD_ENABLED")),
+		NPDINN:                 digitsOnly(os.Getenv("NPD_INN")),
+		NPDPassword:            os.Getenv("NPD_PASSWORD"),
+		NPDRefreshToken:        strings.TrimSpace(os.Getenv("NPD_REFRESH_TOKEN")),
+		NPDPaymentType:         normalizeNPDPaymentType(os.Getenv("NPD_PAYMENT_TYPE")),
+		NPDDeviceID:            strings.TrimSpace(os.Getenv("NPD_DEVICE_ID")),
+		NPDAPIBase:             strings.TrimRight(strings.TrimSpace(getEnv("NPD_API_BASE", "https://lknpd.nalog.ru/api/v1")), "/"),
 	}
 }
 
@@ -236,6 +250,34 @@ func parseIntEnv(key string, fallback int) int {
 		return fallback
 	}
 	return value
+}
+
+func parseBoolDefaultTrue(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
+
+func digitsOnly(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func normalizeNPDPaymentType(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "ACCOUNT":
+		return "ACCOUNT"
+	default:
+		return "CASH"
+	}
 }
 
 func isKnownInsecure(value string) bool {

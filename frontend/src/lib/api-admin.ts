@@ -226,11 +226,13 @@ export const adminApi = {
       amount?: number;
       service_name?: string;
       send_telegram?: boolean;
+      auto_npd?: boolean;
     }
   ): Promise<{
     success: boolean;
     message?: string;
     telegram_sent?: boolean;
+    auto_npd_used?: boolean;
     receipt_issued?: boolean;
     receipt_issued_at?: string;
     receipt_url?: string;
@@ -253,6 +255,81 @@ export const adminApi = {
       return { success: false, error: data.error || "Ошибка выписки чека" };
     } catch (e: any) {
       return { success: false, error: e?.message || "Сетевая ошибка выписки чека" };
+    }
+  },
+
+  async getNPDStatus(checkAuth = false): Promise<import("./api-types").NPDStatus | null> {
+    try {
+      const suffix = checkAuth ? "?check_auth=1" : "";
+      const res = await fetchAdmin(`/admin/npd/status${suffix}`);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch {
+      // ignore network error
+    }
+    return null;
+  },
+
+  async retryNPDReceipts(
+    paymentId?: string,
+    limit = 50
+  ): Promise<import("./api-types").NPDSyncResult> {
+    try {
+      const res = await fetchAdmin(`/admin/npd/retry`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ...(paymentId ? { payment_id: paymentId } : {}),
+          limit,
+        }),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+      const data = await res.json().catch(() => ({}));
+      return {
+        configured: false,
+        processed: 0,
+        issued: 0,
+        failed: 0,
+        skipped: 0,
+        error: data.error || "Не удалось допробить чеки в ФНС",
+      };
+    } catch (e: any) {
+      return {
+        configured: false,
+        processed: 0,
+        issued: 0,
+        failed: 0,
+        skipped: 0,
+        error: e?.message || "Сетевая ошибка при синхронизации с ФНС",
+      };
+    }
+  },
+
+  async cancelNPDReceipt(
+    paymentId: string,
+    reason?: string
+  ): Promise<{ success: boolean; status?: string; uuid?: string; error?: string }> {
+    try {
+      const res = await fetchAdmin(`/admin/npd/cancel`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ payment_id: paymentId, reason }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return { success: true, status: data.status, uuid: data.uuid };
+      }
+      const data = await res.json().catch(() => ({}));
+      return { success: false, error: data.error || "Не удалось аннулировать чек" };
+    } catch (e: any) {
+      return { success: false, error: e?.message || "Сетевая ошибка при аннулировании чека" };
     }
   },
 

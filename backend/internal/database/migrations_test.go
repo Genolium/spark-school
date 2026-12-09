@@ -60,6 +60,7 @@ func TestPostgresMigrations_EmptyDatabaseAndRerun(t *testing.T) {
 		"order_intents", "experiment_assignments", "backup_heartbeat",
 		"revoked_tokens", "admin_audit_log", "rate_limits", "bot_sessions", "scheduler_leases",
 		"admin_revenue_daily", "diagnostics", "campaign_links", "campaign_link_clicks",
+		"npd_auth_state",
 	} {
 		var exists bool
 		if err := sqlDB.QueryRow("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1)", table).Scan(&exists); err != nil {

@@ -34,6 +34,7 @@ type AdminHandler struct {
 	digestFunc       func() error
 	receiptSender    func(telegramID int64, tier string, amount float64, receiptURL string, receiptNumber string, serviceName string) error
 	paymentsService  *payments.Service
+	npdService       *services.NPDReceiptService
 }
 
 func NewAdminHandler(db *gorm.DB, cfg *config.Config, aff *services.AffiliateService, notify func(telegramID int64, message string) error, inviteLinkGen ...func(ctx context.Context, channelID int64) (string, error)) *AdminHandler {
@@ -63,6 +64,12 @@ func (h *AdminHandler) SetInviteLinkGenerator(fn func(ctx context.Context, chann
 // SetReceiptSender sets the handler function for dispatching fiscal receipts to students via Telegram.
 func (h *AdminHandler) SetReceiptSender(fn func(telegramID int64, tier string, amount float64, receiptURL string, receiptNumber string, serviceName string) error) *AdminHandler {
 	h.receiptSender = fn
+	return h
+}
+
+// SetNPDReceiptService wires FNS 'Мой налог' automatic receipt issuance into admin endpoints.
+func (h *AdminHandler) SetNPDReceiptService(svc *services.NPDReceiptService) *AdminHandler {
+	h.npdService = svc
 	return h
 }
 
@@ -806,6 +813,7 @@ type IssueReceiptRequest struct {
 	Amount        *float64 `json:"amount"`
 	ServiceName   string   `json:"service_name"`
 	SendTelegram  *bool    `json:"send_telegram"`
+	AutoNPD       *bool    `json:"auto_npd"`
 }
 
 // IssueReceipt issues an official fiscal receipt to a student and optionally delivers it via Telegram bot
@@ -873,6 +881,25 @@ func (h *AdminHandler) IssueReceipt(c *gin.Context) {
 		user.PaidAmount = amount
 	}
 
+	source := "manual"
+	autoNPD := cleanURL == "" && cleanNum == ""
+	if req.AutoNPD != nil {
+		autoNPD = *req.AutoNPD
+	}
+	if autoNPD && h.npdService != nil && h.npdService.Configured() {
+		fnsRes, err := h.npdService.IssueDirect(c.Request.Context(), amount, user.Tier, serviceName)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Ошибка ФНС «Мой налог»: " + err.Error()})
+			return
+		}
+		cleanURL = fnsRes.PrintURL
+		cleanNum = fnsRes.UUID
+		source = "manual_npd"
+		if serviceName == "" {
+			serviceName = services.NPDServiceNameForTier(user.Tier)
+		}
+	}
+
 	user.ReceiptIssued = true
 	user.ReceiptIssuedAt = &now
 	user.ReceiptURL = cleanURL
@@ -881,6 +908,24 @@ func (h *AdminHandler) IssueReceipt(c *gin.Context) {
 	if err := h.db.Save(&user).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Ошибка сохранения данных пользователя: " + err.Error()})
 		return
+	}
+
+	// Sync latest unissued transaction for this user when issued via FNS
+	var linkedPaymentID string
+	if source == "manual_npd" && user.TelegramID != 0 {
+		var latestTx models.PaymentTransaction
+		if err := h.db.Where("telegram_id = ? AND status = 'SUCCESS' AND npd_receipt_uuid = ''", user.TelegramID).
+			Order("created_at DESC").First(&latestTx).Error; err == nil {
+			linkedPaymentID = latestTx.PaymentID
+			_ = h.db.Model(&models.PaymentTransaction{}).Where("id = ?", latestTx.ID).Updates(map[string]any{
+				"npd_receipt_uuid":   cleanNum,
+				"npd_receipt_url":    cleanURL,
+				"npd_receipt_status": "issued",
+				"npd_receipt_error":  "",
+				"npd_receipt_at":     &now,
+				"updated_at":         now,
+			}).Error
+		}
 	}
 
 	telegramSent := false
@@ -921,11 +966,14 @@ func (h *AdminHandler) IssueReceipt(c *gin.Context) {
 	fiscal := models.FiscalReceipt{
 		UserID:        user.ID,
 		TelegramID:    user.TelegramID,
+		PaymentID:     linkedPaymentID,
 		Amount:        amount,
 		Tier:          user.Tier,
 		ReceiptURL:    cleanURL,
 		ReceiptNumber: cleanNum,
 		ServiceName:   serviceName,
+		Source:        source,
+		Status:        "issued",
 		SentToBot:     telegramSent,
 		CreatedAt:     now,
 	}
@@ -935,7 +983,11 @@ func (h *AdminHandler) IssueReceipt(c *gin.Context) {
 	_ = h.db.Create(&fiscal)
 
 	respMsg := "Чек успешно выписан"
-	if telegramSent {
+	if source == "manual_npd" && telegramSent {
+		respMsg = "Чек сформирован в «Мой налог» (ФНС) и отправлен ученику в Telegram"
+	} else if source == "manual_npd" {
+		respMsg = "Чек сформирован в «Мой налог» (ФНС)"
+	} else if telegramSent {
 		respMsg = "Чек успешно выписан и отправлен ученику в Telegram"
 	} else if sendTelegram && botErr != nil {
 		respMsg = fmt.Sprintf("Чек сохранён в системе, но бот не смог доставить сообщение (%v)", botErr)
@@ -945,6 +997,7 @@ func (h *AdminHandler) IssueReceipt(c *gin.Context) {
 		"success":           true,
 		"message":           respMsg,
 		"telegram_sent":     telegramSent,
+		"auto_npd_used":     source == "manual_npd",
 		"receipt_issued":    user.ReceiptIssued,
 		"receipt_issued_at": user.ReceiptIssuedAt,
 		"receipt_url":       user.ReceiptURL,
@@ -952,6 +1005,89 @@ func (h *AdminHandler) IssueReceipt(c *gin.Context) {
 		"user":              user,
 		"fiscal_record":     fiscal,
 	})
+}
+
+// GetNPDStatus returns FNS 'Мой налог' configuration status and receipt counters.
+// GET /api/v1/admin/npd/status (pass ?check_auth=1 to live-verify FNS profile).
+func (h *AdminHandler) GetNPDStatus(c *gin.Context) {
+	if h.npdService == nil {
+		c.JSON(http.StatusOK, services.NPDStatusResponse{
+			Configured:  false,
+			PaymentType: "CASH",
+		})
+		return
+	}
+	status := h.npdService.GetStatus(c.Request.Context())
+	if c.Query("check_auth") == "1" && status.Configured && h.npdService.Client() != nil {
+		profile, err := h.npdService.Client().GetProfile(c.Request.Context())
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"configured":   status.Configured,
+				"inn_masked":   status.INNMasked,
+				"payment_type": status.PaymentType,
+				"stats":        status.Stats,
+				"auth_ok":      false,
+				"auth_error":   err.Error(),
+			})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"configured":   status.Configured,
+			"inn_masked":   status.INNMasked,
+			"payment_type": status.PaymentType,
+			"stats":        status.Stats,
+			"auth_ok":      true,
+			"display_name": profile["displayName"],
+		})
+		return
+	}
+	c.JSON(http.StatusOK, status)
+}
+
+// RetryNPDReceipts retries FNS receipt issuance for a single payment_id or all pending/failed payments.
+// POST /api/v1/admin/npd/retry
+func (h *AdminHandler) RetryNPDReceipts(c *gin.Context) {
+	if h.npdService == nil || !h.npdService.Configured() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Мой налог (НПД) не настроен на сервере"})
+		return
+	}
+	var req struct {
+		PaymentID string `json:"payment_id"`
+		Limit     int    `json:"limit"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	pid := strings.TrimSpace(req.PaymentID)
+	if pid != "" {
+		res, _ := h.npdService.IssueForPayment(c.Request.Context(), pid, true, true)
+		c.JSON(http.StatusOK, res)
+		return
+	}
+	res := h.npdService.SyncPending(c.Request.Context(), req.Limit, true, true)
+	c.JSON(http.StatusOK, res)
+}
+
+// CancelNPDReceipt cancels an issued FNS receipt by payment_id.
+// POST /api/v1/admin/npd/cancel
+func (h *AdminHandler) CancelNPDReceipt(c *gin.Context) {
+	if h.npdService == nil || !h.npdService.Configured() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Мой налог (НПД) не настроен на сервере"})
+		return
+	}
+	var req struct {
+		PaymentID string `json:"payment_id" binding:"required"`
+		Reason    string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Укажите payment_id для аннулирования чека"})
+		return
+	}
+	res, err := h.npdService.CancelForPayment(c.Request.Context(), req.PaymentID, req.Reason, true)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, res)
+		return
+	}
+	c.JSON(http.StatusOK, res)
 }
 
 // EraseUser anonymizes a user and deletes their analytics data while keeping

@@ -9,7 +9,7 @@ mkdir -p "${BACKUP_DIR}"
 
 echo "[$(date -Iseconds)] Starting PostgreSQL database backup..."
 TMP_FILE="${BACKUP_DIR}/spark_db_${TIMESTAMP}.sql"
-PGPASSWORD="${POSTGRES_PASSWORD}" pg_dump -h "${POSTGRES_HOST:-postgres}" -U "${POSTGRES_USER:-spark_user}" -d "${POSTGRES_DB:-spark_db}" > "${TMP_FILE}"
+PGPASSWORD="${POSTGRES_PASSWORD}" pg_dump --exclude-table-data=npd_auth_state -h "${POSTGRES_HOST:-postgres}" -U "${POSTGRES_USER:-spark_user}" -d "${POSTGRES_DB:-spark_db}" > "${TMP_FILE}"
 
 if [ ! -s "${TMP_FILE}" ]; then
     echo "[$(date -Iseconds)] ERROR: pg_dump failed or generated an empty file!"
